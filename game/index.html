@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>BotArena — replayable sealed-bid bot duels</title>
-<meta name="description" content="BotArena: autonomous bot strategies bid on delivery orders in deterministic, replayable duels, with a round-robin leaderboard, a version comparison and a developer page for the bot interface and duel-log JSON export/import.">
+<meta name="description" content="BotArena: autonomous bot strategies bid on delivery orders in deterministic, replayable duels. Watch a live duel, replay any seed order by order, compare bot versions on identical tasks, and read the developer page for the bot interface and duel-log JSON export/import.">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand"><span class="brand-mark">◆</span> BOT<span class="brand-accent">ARENA</span></div>
+  <div class="brand" aria-label="BotArena"><span class="brand-mark">◆</span> BOT<span class="brand-accent">ARENA</span></div>
   <nav class="tabs" aria-label="Screens">
     <button type="button" data-screen="arena">Arena · live duel</button>
     <button type="button" data-screen="replay">Replay</button>
@@ -18,17 +18,19 @@
     <button type="button" data-screen="developer">Developer</button>
   </nav>
 </header>
-<div class="rules-strip">
+<p class="rules-strip">
   Sealed bids · 30 orders · size 1–5 · ceiling 8–28 · cost 3/unit · 24 capacity ·
-  lowest valid bid wins, earns bid − cost · <strong>seat 0 wins equal bids</strong> ·
-  played twice, seats swapped · same seed = same log
-</div>
+  lowest valid bid wins and earns bid − cost · <strong>seat 0 wins equal bids</strong> ·
+  every sequence played twice with seats swapped · same seed, same log
+</p>
 <main id="screen" aria-live="polite"></main>
 <footer class="foot">
-  Deterministic engine, no network, no tracking. Every screen is driven live by
+  Deterministic engine, no network, no tracking. Every screen runs live on
   <code>engine.js</code> (<code>runDuel</code>, <code>runLeaderboard</code>, <code>compareVersions</code>)
-  and the six built-in bots in <code>bots.js</code>.
+  with the six built-in bots from <code>bots.js</code> — pick a seed and the duel
+  replays identically, hash and all.
 </footer>
+<noscript><p class="foot">BotArena needs JavaScript: the duels are simulated in your browser.</p></noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>
