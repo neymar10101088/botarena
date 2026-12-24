@@ -49,6 +49,7 @@ function renderArenaLiveDuel() {
     ${seedHashBanner(duel, false,
       'Same seed + same bots always replay this exact duel. Open it any time on the Replay screen.')}
     ${stageHtml(duel, view, false)}
+    ${scoreTugHtml(duel, s.step)}
     ${timelineHtml(duel, s.step)}
     <div class="split">
       <div class="panel"><h3>Order log <span class="sub">— playing ${view.playing + 1} of 2, seats ${view.playing === 0 ? 'as chosen' : 'swapped'}; unrevealed bids stay sealed</span></h3>
@@ -89,6 +90,7 @@ function renderReplayFromSeed() {
       ${transportHtml('replay', s)}
     </div>
     ${stageHtml(duel, view, true)}
+    ${scoreTugHtml(duel, s.step)}
     <div class="split">
       <div class="panel"><h3>Full duel log <span class="sub">— both playings, 60 orders</span></h3>
         <div class="log-scroll" id="replay-log">${fullLogTable(duel, s.step)}</div></div>
@@ -114,16 +116,22 @@ function renderReplayFromSeed() {
 /* ------------------------------------------------------------------ */
 function renderLeaderboardRoundRobin() {
   const rows = runLeaderboard(builtInBots, LEADERBOARD_SEEDS);
+  const maxPts = Math.max(...rows.map((row) => row.leaguePoints));
+  const medals = ['🥇', '🥈', '🥉'];
   const body = rows.map((row, i) => {
     const bot = botById(row.botId);
-    return `<tr>
-      <td><span class="rank">${i + 1}</span></td>
+    const pct = (n) => `${(n / row.played) * 100}%`;
+    return `<tr class="${i === 0 ? 'champion' : ''}">
+      <td><span class="rank">${medals[i] || i + 1}</span></td>
       <td class="txt bot-cell"><span class="bot-dot" style="background:${botColor(row.botId)}"></span><b>${esc(botLabel(bot))}</b>
         <span class="bot-desc">${esc(bot.description)}</span></td>
-      <td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td>
-      <td class="pts">${row.leaguePoints}</td>
+      <td>${row.played}</td>
+      <td class="wdl"><b class="w">${row.wins}W</b> <span class="d">${row.draws}D</span> <span class="l">${row.losses}L</span>
+        <span class="wdl-bar"><i class="w" style="width:${pct(row.wins)}"></i><i class="d" style="width:${pct(row.draws)}"></i><i class="l" style="width:${pct(row.losses)}"></i></span></td>
+      <td class="pts-cell"><span class="pts">${row.leaguePoints}</span>
+        <span class="pts-bar"><i style="width:${(row.leaguePoints / maxPts) * 100}%;background:${botColor(row.botId)}"></i></span></td>
       <td>${row.averageScore.toFixed(1)}</td>
-      <td>${row.scoreFor}</td><td>${row.scoreAgainst}</td></tr>`;
+      <td>${Math.round((row.wins / row.played) * 100)}%</td></tr>`;
   }).join('');
   screenEl.innerHTML = `
     <div class="screen-title">Leaderboard
@@ -132,8 +140,8 @@ function renderLeaderboardRoundRobin() {
       both seat orders in each duel · 3 pts per win, 1 per draw</span></div>
     <div class="lb-split">
       <div class="panel"><table class="lb-table">
-        <thead><tr><th>#</th><th style="text-align:left">Bot</th><th>Played</th><th>W</th><th>D</th><th>L</th>
-        <th>League pts</th><th>Avg score</th><th>For</th><th>Against</th></tr></thead>
+        <thead><tr><th>#</th><th style="text-align:left">Bot</th><th>Duels</th><th>W · D · L</th>
+        <th>League pts</th><th>Avg / duel</th><th>Win %</th></tr></thead>
         <tbody>${body}</tbody></table>
         <p class="muted small">Computed live by <code>runLeaderboard(builtInBots, seeds)</code> in engine.js —
         ${rows[0].played} duels per bot, no stored results. Marge's fat margins beat Sprint's volume:
@@ -150,9 +158,10 @@ function renderLeaderboardRoundRobin() {
     return view.cost + 2; // bid, or null to pass
   },
 };</pre>
-        <p class="small muted">Full interface, how to add a bot, and JSON export / import of a duel log:</p>
+        <p class="small muted">Full interface, how to add a bot, and JSON export / import of a duel log
+        (import verifies the log hash before replaying it):</p>
         <button class="btn primary" id="lb-goto-dev">Open developer page</button>
-        <button class="btn" id="lb-export">Copy current duel log JSON</button>
+        <button class="btn" id="lb-export">Export duel log JSON</button>
         <div class="status-line" id="lb-status"></div></div>
     </div>`;
   document.getElementById('lb-goto-dev').onclick = () => showScreen('developer');
@@ -170,11 +179,13 @@ function renderVersionComparison() {
   const cmp = compareVersions(botX, botY, opponents, COMPARE_SEEDS);
   const diffHtml = (d) => d === 0 ? '±0'
     : `<span class="${d > 0 ? 'diff-pos' : 'diff-neg'}">${d > 0 ? '+' : ''}${d}</span>`;
+  const maxDiff = Math.max(1, ...cmp.rows.map((row) => Math.abs(row.diff)));
   const rows = cmp.rows.map((row) => `<tr>
       <td class="txt"><span class="bot-dot" style="background:${botColor(row.opponentId)}"></span><b>${esc(row.opponentName)}</b></td>
       <td>${row.scoreX}</td><td>${row.againstX}</td>
       <td>${row.scoreY}</td><td>${row.againstY}</td>
-      <td>${diffHtml(row.diff)}</td></tr>`).join('');
+      <td class="diff-cell">${diffHtml(row.diff)}
+        <span class="diff-bar"><i class="${row.diff >= 0 ? 'pos' : 'neg'}" style="width:${(Math.abs(row.diff) / maxDiff) * 100}%"></i></span></td></tr>`).join('');
   const changed = cmp.changedOrders.slice(0, 400).map((c) => `<tr>
       <td class="txt">${esc(labelOf(c.opponentId))}</td><td>${esc(c.seed)}</td>
       <td>P${c.playing} #${c.index + 1}</td><td>${c.size}</td><td>${c.ceiling}</td>
@@ -200,11 +211,19 @@ function renderVersionComparison() {
           <div class="muted small">Difference (Y − X)</div>
           <div class="big-total">${diffHtml(cmp.totalDiff)}</div></div>
       </div>
-      <p class="muted small" style="margin:4px 0 0">Identical opponents, identical seeds, identical order
+      <div class="compare-chips">
+        <span class="chip">${cmp.duelsPlayed} duels each · same 3 opponents · same 5 seeds</span>
+        <span class="chip">duels won <b>${cmp.duelsWonX}</b> → <b>${cmp.duelsWonY}</b></span>
+        <span class="chip">orders won <b>${cmp.ordersWonX}</b> → <b>${cmp.ordersWonY}</b></span>
+        <span class="chip">${cmp.changedOrders.length} orders changed result</span>
+      </div>
+      <p class="muted small" style="margin:6px 0 0">Identical opponents, identical seeds, identical order
       sequences — only the bot version changed, so every point of difference is the version's own doing.
       ${cmp.totalDiff < 0
-        ? `${esc(botLabel(botY))} bids lower and wins more orders, but earns so much less per order that it scores less overall.`
-        : `${esc(botLabel(botY))} out-scores ${esc(botLabel(botX))} on the same tasks.`}</p>
+        ? `<b class="diff-neg">Verdict: ${esc(botLabel(botY))} scores ${Math.abs(cmp.totalDiff)} less</b> — it bids lower and wins orders cheaper, but earns so much less per order that the change does not pay.`
+        : cmp.totalDiff > 0
+          ? `<b class="diff-pos">Verdict: ${esc(botLabel(botY))} scores ${cmp.totalDiff} more</b> on exactly the same tasks — the change pays.`
+          : '<b>Verdict: dead level</b> on exactly the same tasks.'}</p>
       <table style="margin-top:10px"><thead><tr>
         <th style="text-align:left">Opponent</th><th>${esc(botLabel(botX))} scored</th><th>conceded</th>
         <th>${esc(botLabel(botY))} scored</th><th>conceded</th><th>Diff</th></tr></thead>
@@ -213,7 +232,7 @@ function renderVersionComparison() {
     <div class="panel" style="margin-top:12px">
       <h3>Orders where the result changed <span class="sub">— ${cmp.changedOrders.length} of
       ${opponents.length * COMPARE_SEEDS.length * 60} orders across both playings of every duel</span></h3>
-      <div class="log-scroll" style="max-height:300px"><table>
+      <div class="log-scroll" style="max-height:186px"><table>
         <thead><tr><th style="text-align:left">Opponent</th><th>Seed</th><th>Order</th><th>Size</th><th>Ceiling</th>
         <th>${esc(botLabel(botX))} bid → result</th><th>${esc(botLabel(botY))} bid → result</th></tr></thead>
         <tbody>${changed}</tbody></table></div></div>`;
@@ -364,14 +383,19 @@ function stageHtml(duel, view, isReplay) {
     else if (order.bids[seat] === null) chip = '<span class="bid-chip bad">passed</span>';
     else if (order.problems[seat]) chip = `<span class="bid-chip bad">bid ${order.bids[seat]} <span class="why">invalid: ${esc(order.problems[seat])}</span></span>`;
     else chip = `<span class="bid-chip${won ? ' won' : ''}">bid ${order.bids[seat]}${won ? ` · +${order.earned} pts` : ''}</span>`;
+    const ordersWon = revealed
+      ? playing.orders.slice(0, shownIndex + 1).filter((o) => o.winnerSeat === seat).length : 0;
+    const pips = Array.from({ length: START_CAPACITY }, (_, i) =>
+      `<i class="${i < cap ? 'on' : ''}"></i>`).join('');
     return `<div class="bot-card${won ? ' winner' : ''}" style="--bot:${botColor(botId)}">
-      <div class="seat">Seat ${seat}${seat === 0 ? ' · <span class="tie">wins equal bids</span>' : ''}</div>
-      <div class="name">${esc(bot ? bot.name : botId)} <span class="ver">${esc(bot ? bot.version : '')}</span></div>
+      <div class="seat">Seat ${seat}${seat === 0 ? ' · <span class="tie">wins equal bids</span>' : ''}${won ? ' · <span class="won-tag">★ order won</span>' : ''}</div>
+      <div class="name-row"><span class="avatar">${esc((bot ? bot.name : botId).slice(0, 1))}</span>
+        <span class="name">${esc(bot ? bot.name : botId)} <span class="ver">${esc(bot ? bot.version : '')}</span></span></div>
       <div class="desc">${esc(bot ? bot.description : 'Imported duel log bot.')}</div>
-      <div class="nums"><div><div class="score">${score}</div><div class="score-k">score · playing ${view.playing + 1}</div></div>
-        <div class="capbar"><div class="track"><div class="fill" style="width:${(cap / START_CAPACITY) * 100}%"></div></div>
-        <div class="cap-k">capacity left ${cap} / ${START_CAPACITY}</div></div></div>
-      ${chip}</div>`;
+      <div class="nums"><div><div class="score">${score}</div><div class="score-k">score · playing ${view.playing + 1} · ${ordersWon} won</div></div>
+        ${chip}</div>
+      <div class="capbar"><div class="cap-pips" aria-label="capacity left ${cap} of ${START_CAPACITY}">${pips}</div>
+        <div class="cap-k">capacity left <b>${cap} / ${START_CAPACITY}</b></div></div></div>`;
   };
   const verdict = !revealed
     ? 'Bids are sealed. Press play or step forward to reveal order 1.'
@@ -390,7 +414,52 @@ function stageHtml(duel, view, isReplay) {
         <div class="fact"><div class="n">${order.cost}</div><div class="k">cost (3/unit)</div></div>
       </div>
       <div class="verdict">${verdict}</div>
+      ${bidLadderHtml(playing, order, revealed)}
     </div>${seatCard(1)}</div>`;
+}
+
+/**
+ * The bid ladder: where each sealed bid sits between cost and ceiling.
+ * A bid only counts above cost and at or under the ceiling; the marker
+ * furthest left (lowest valid bid) takes the order.
+ */
+function bidLadderHtml(playing, order, revealed) {
+  const lo = Math.max(0, order.cost - 2);
+  const hi = Math.max(order.ceiling + 1, lo + 4);
+  const pos = (v) => Math.min(100, Math.max(0, ((v - lo) / (hi - lo)) * 100));
+  const markers = playing.seatBotIds.map((botId, seat) => {
+    const bid = order.bids[seat];
+    if (!revealed || bid === null || bid === undefined) return '';
+    const valid = !order.problems[seat];
+    return `<span class="ladder-mark${valid ? '' : ' invalid'}${order.winnerSeat === seat ? ' won' : ''}"
+      style="left:${pos(bid)}%;--bot:${botColor(botId)}" title="${esc(labelOf(botId))} bid ${bid}"></span>`;
+  }).join('');
+  return `<div class="ladder" aria-label="Bids between cost ${order.cost} and ceiling ${order.ceiling}">
+    <div class="ladder-track">
+      <span class="ladder-valid" style="left:${pos(order.cost)}%;width:${pos(order.ceiling) - pos(order.cost)}%"></span>
+      ${markers}</div>
+    <div class="ladder-k"><span>cost ${order.cost} · bid must beat it</span><span>ceiling ${order.ceiling}</span></div>
+  </div>`;
+}
+
+/** Running duel-total tug bar: who leads across both playings so far. */
+function scoreTugHtml(duel, step) {
+  const partial = (p) => {
+    const revealed = Math.min(ORDERS_PER_DUEL, Math.max(0, step - p * ORDERS_PER_DUEL));
+    if (revealed === 0) return [0, 0];
+    const order = duel.playings[p].orders[revealed - 1];
+    return p === 0 ? order.score : [order.score[1], order.score[0]];
+  };
+  const [a1, b1] = partial(0);
+  const [a2, b2] = partial(1);
+  const totalA = a1 + a2;
+  const totalB = b1 + b2;
+  const share = totalA + totalB === 0 ? 50 : (totalA / (totalA + totalB)) * 100;
+  return `<div class="tug" aria-label="Duel total so far ${totalA} to ${totalB}">
+    <span class="tug-name" style="color:${botColor(duel.botA)}">${esc(labelOf(duel.botA))} <b>${totalA}</b></span>
+    <span class="tug-track"><i style="width:${share}%;background:${botColor(duel.botA)}"></i><i style="width:${100 - share}%;background:${botColor(duel.botB)}"></i></span>
+    <span class="tug-name right"><b>${totalB}</b> <span style="color:${botColor(duel.botB)}">${esc(labelOf(duel.botB))}</span></span>
+    <span class="tug-k">duel total${step < 60 ? ' so far' : ''} · both playings</span></div>`;
 }
 
 function timelineHtml(duel, step) {
@@ -402,7 +471,7 @@ function timelineHtml(duel, step) {
       return `<div class="dot${globalStep === step ? ' current' : ''}" style="${bg}"
         title="Playing ${p + 1} order ${i + 1}${revealed ? `: ${order.winnerBotId ? labelOf(order.winnerBotId) + ' +' + order.earned : 'nobody'}` : ' (sealed)'}"></div>`;
     }).join('');
-    return `<div class="row"><div class="row-k">Playing ${p + 1}${p === 1 ? ' · swapped' : ''}</div>${dots}</div>`;
+    return `<div class="row"><div class="row-k">Playing ${p + 1}${p === 1 ? ' swapped' : ''}</div>${dots}</div>`;
   }).join('');
   return `<div class="timeline">${rows}</div>`;
 }

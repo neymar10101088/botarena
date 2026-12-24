@@ -92,7 +92,7 @@ export const taktikV2Bot = {
   id: 'taktik-v2',
   name: 'Taktik',
   version: 'v2',
-  description: 'Taktik with a leaner margin curve: bids lower, wins more orders.',
+  description: 'Leaner margin curve: bids lower, wins more orders.',
   bid(view) {
     return taktikBid(view, 0.72);
   },

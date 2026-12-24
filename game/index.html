@@ -18,10 +18,13 @@
     <button type="button" data-screen="developer">Developer</button>
   </nav>
 </header>
-<p class="rules-strip">
-  Sealed bids · 30 orders · size 1–5 · ceiling 8–28 · cost 3/unit · 24 capacity ·
-  lowest valid bid wins and earns bid − cost · <strong>seat 0 wins equal bids</strong> ·
-  every sequence played twice with seats swapped · same seed, same log
+<p class="rules-strip" aria-label="Duel rules">
+  <span class="rule"><b>30</b> sealed-bid orders</span>
+  <span class="rule">size <b>1–5</b> · ceiling <b>8–28</b></span>
+  <span class="rule">cost <b>3</b>/unit · capacity <b>24</b></span>
+  <span class="rule"><b>lowest valid bid wins</b> · earns bid − cost</span>
+  <span class="rule tie"><strong>seat 0 wins equal bids</strong></span>
+  <span class="rule">twice, <b>seats swapped</b></span>
 </p>
 <main id="screen" aria-live="polite"></main>
 <footer class="foot">

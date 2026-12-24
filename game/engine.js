@@ -242,6 +242,10 @@ export function compareVersions(botX, botY, opponents, seeds) {
   const changedOrders = [];
   let totalX = 0;
   let totalY = 0;
+  let ordersWonX = 0;
+  let ordersWonY = 0;
+  let duelsWonX = 0;
+  let duelsWonY = 0;
   for (const opponent of opponents) {
     let scoreX = 0;
     let scoreY = 0;
@@ -252,6 +256,14 @@ export function compareVersions(botX, botY, opponents, seeds) {
       const duelY = runDuel(botY, opponent, seed);
       scoreX += duelX.totalA; againstX += duelX.totalB;
       scoreY += duelY.totalA; againstY += duelY.totalB;
+      if (duelX.winnerBotId === botX.id) duelsWonX++;
+      if (duelY.winnerBotId === botY.id) duelsWonY++;
+      for (const playing of duelX.playings) {
+        for (const order of playing.orders) if (order.winnerBotId === botX.id) ordersWonX++;
+      }
+      for (const playing of duelY.playings) {
+        for (const order of playing.orders) if (order.winnerBotId === botY.id) ordersWonY++;
+      }
       duelX.playings.forEach((playingX, p) => {
         const playingY = duelY.playings[p];
         playingX.orders.forEach((orderX, i) => {
@@ -276,7 +288,11 @@ export function compareVersions(botX, botY, opponents, seeds) {
     totalY += scoreY;
     rows.push({ opponentId: opponent.id, opponentName: opponent.name, scoreX, scoreY, againstX, againstY, diff: scoreY - scoreX });
   }
-  return { botX: botX.id, botY: botY.id, rows, totalX, totalY, totalDiff: totalY - totalX, changedOrders };
+  return {
+    botX: botX.id, botY: botY.id, rows, totalX, totalY, totalDiff: totalY - totalX,
+    ordersWonX, ordersWonY, duelsWonX, duelsWonY,
+    duelsPlayed: opponents.length * seeds.length, changedOrders,
+  };
 }
 
 /** Export a duel as a JSON log string (developer page). */
