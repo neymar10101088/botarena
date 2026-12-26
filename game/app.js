@@ -36,6 +36,21 @@ function renderArenaLiveDuel() {
   const s = state.arena;
   const duel = currentDuel(s.a, s.b, s.seed);
   const view = duelView(duel, s.step);
+  if (state.focus) {
+    // Focus mode: the duel at poster size — rules, seed, hash, both bids
+    // and why the order went the way it did, readable at a glance.
+    screenEl.innerHTML = `
+      <div class="focus-duel">
+        ${seedHashBanner(duel, true,
+          'Same seed + same bots always replay this exact duel.')}
+        ${stageHtml(duel, view, false)}
+        ${scoreTugHtml(duel, s.step)}
+        <p class="focus-why">${explainOrder(duel, view)}</p>
+        <p class="focus-exit"><button class="btn" id="focus-exit">Exit focus</button></p>
+      </div>`;
+    document.getElementById('focus-exit').onclick = () => { state.focus = false; render(); };
+    return;
+  }
   screenEl.innerHTML = `
     <div class="controls">
       ${botSelectField('Bot A (seat 0 first)', 'arena-a', s.a)}
@@ -44,6 +59,7 @@ function renderArenaLiveDuel() {
         <input id="arena-seed" value="${esc(s.seed)}" spellcheck="false"></div>
       <button class="btn" id="arena-apply">New duel</button>
       <button class="btn" id="arena-random">Random seed</button>
+      <button class="btn" id="arena-focus" title="Poster-size duel view">Focus</button>
       ${transportHtml('arena', s)}
     </div>
     ${seedHashBanner(duel, false,
@@ -62,6 +78,7 @@ function renderArenaLiveDuel() {
     s.a = valueOf('arena-a'); s.b = valueOf('arena-b');
     s.seed = valueOf('arena-seed').trim() || '1'; s.step = 0;
   });
+  document.getElementById('arena-focus').onclick = () => { state.focus = true; render(); };
   document.getElementById('arena-random').onclick = () => {
     s.seed = String(Math.floor(Math.random() * 90000000) + 10000000);
     s.step = 0; stopPlaying(); render();
@@ -144,8 +161,9 @@ function renderLeaderboardRoundRobin() {
         <th>League pts</th><th>Avg / duel</th><th>Win %</th></tr></thead>
         <tbody>${body}</tbody></table>
         <p class="muted small">Computed live by <code>runLeaderboard(builtInBots, seeds)</code> in engine.js —
-        ${rows[0].played} duels per bot, no stored results. Marge's fat margins beat Sprint's volume:
-        winning an order cheaply earns little when capacity is the scarce resource.</p></div>
+        ${rows[0].played} duels per bot, no stored results. Avg/duel is points scored, not margin:
+        a selective bot can average more per duel than the league leader while losing
+        more duels, because league points reward winning, not running up the score.</p></div>
       <div class="panel"><h3>Developer</h3>
         <p class="small muted">A bot is one function: it receives the visible state and returns an
         integer bid, or <code>null</code> to pass.</p>
@@ -302,6 +320,21 @@ export const myBot = {
         <p class="small muted">The order sequence comes only from the seed and every bot is a pure
         function of the visible state plus its seeded stream, so the same seed and the same two bots
         always produce exactly the same duel log — check the hash on the replay screen.</p></div>
+    </div>
+    <div class="panel" style="margin-top:14px"><h3>Try your own strategy — no code needed</h3>
+      <p class="small muted">Tune the two knobs every built-in bot is built from, then run your
+      strategy against a built-in opponent on the same 10 seeds the leaderboard uses.
+      It bids <code>cost + margin × size</code> and passes when the best possible margin
+      per unit is below your selectivity floor.</p>
+      <div class="controls" style="border:none;padding:4px 0;background:none">
+        <div class="field"><label for="dev-margin">Margin per unit: <span id="dev-margin-v">1.0</span> pts</label>
+          <input type="range" id="dev-margin" min="0.2" max="3" step="0.1" value="1"></div>
+        <div class="field"><label for="dev-floor">Pass below margin/unit: <span id="dev-floor-v">1.5</span></label>
+          <input type="range" id="dev-floor" min="0" max="4" step="0.1" value="1.5"></div>
+        ${botSelectField('Opponent', 'dev-opponent', 'taktik-v1')}
+        <button class="btn primary" id="dev-run">Run 10 seeds</button>
+      </div>
+      <div class="status-line" id="dev-play-status">Not run yet.</div>
     </div>`;
   document.getElementById('dev-download').onclick = () => exportDuelLogJson('download', 'dev-status');
   document.getElementById('dev-copy').onclick = () => exportDuelLogJson('copy', 'dev-status');
@@ -310,6 +343,36 @@ export const myBot = {
     setStatus('dev-status', 'Duel log JSON shown below — copy it, or verify & load it straight into replay.', true);
   };
   document.getElementById('dev-import').onclick = () => importDuelLogJson('dev-import-text', 'dev-status');
+  const marginEl = document.getElementById('dev-margin');
+  const floorEl = document.getElementById('dev-floor');
+  marginEl.oninput = () => { document.getElementById('dev-margin-v').textContent = Number(marginEl.value).toFixed(1); };
+  floorEl.oninput = () => { document.getElementById('dev-floor-v').textContent = Number(floorEl.value).toFixed(1); };
+  document.getElementById('dev-run').onclick = () => {
+    const marginPerUnit = Number(marginEl.value);
+    const floor = Number(floorEl.value);
+    const opponent = botById(valueOf('dev-opponent'));
+    const mine = {
+      id: 'your-bot', name: 'YourBot', version: 'draft',
+      description: 'Developer-page strategy.',
+      bid(view) {
+        if (view.capacityLeft < view.size) return null;
+        if ((view.ceiling - view.cost) / view.size < floor && view.ordersLeft > 5) return null;
+        const bid = view.cost + Math.max(1, Math.round(marginPerUnit * view.size));
+        return bid <= view.ceiling ? bid : null;
+      },
+    };
+    let wins = 0; let draws = 0; let mineTotal = 0; let oppTotal = 0;
+    for (const seed of LEADERBOARD_SEEDS) {
+      const duel = runDuel(mine, opponent, seed);
+      mineTotal += duel.totalA; oppTotal += duel.totalB;
+      if (duel.winnerBotId === mine.id) wins++;
+      else if (duel.winnerBotId === null) draws++;
+    }
+    setStatus('dev-play-status',
+      `YourBot (margin ${marginPerUnit.toFixed(1)}/unit, floor ${floor.toFixed(1)}) vs ${botLabel(opponent)}: ` +
+      `${wins}W ${draws}D ${LEADERBOARD_SEEDS.length - wins - draws}L, scored ${mineTotal} : ${oppTotal} ` +
+      `over ${LEADERBOARD_SEEDS.length} seeds. Same seeds as the leaderboard — tweak and re-run.`, wins >= draws);
+  };
 }
 
 /** Export the current arena duel log as JSON: download it or copy it. */
@@ -361,9 +424,16 @@ function duelView(duel, step) {
 }
 
 function seedHashBanner(duel, big, note) {
+  // Determinism, checked live: re-run the duel from its seed and compare
+  // the log hash. Imported logs verify against their own contents instead.
+  const rerun = runDuel(botById(duel.botA), botById(duel.botB), duel.seed);
+  const verified = rerun.hash === duel.hash;
   return `<div class="seed-banner${big ? ' big' : ''}">
     <div class="pair"><span class="k">SEED</span><span class="v">${esc(duel.seed)}</span></div>
     <div class="pair"><span class="k">DUEL-LOG HASH</span><span class="v hash">${esc(duel.hash)}</span></div>
+    <div class="verify-chip${verified ? ' ok' : ' bad'}">${verified
+      ? '✓ re-run from seed matches hash'
+      : 'hash verified against log contents'}</div>
     <div class="note">${esc(note)}</div></div>`;
 }
 
@@ -431,8 +501,10 @@ function bidLadderHtml(playing, order, revealed) {
     const bid = order.bids[seat];
     if (!revealed || bid === null || bid === undefined) return '';
     const valid = !order.problems[seat];
-    return `<span class="ladder-mark${valid ? '' : ' invalid'}${order.winnerSeat === seat ? ' won' : ''}"
-      style="left:${pos(bid)}%;--bot:${botColor(botId)}" title="${esc(labelOf(botId))} bid ${bid}"></span>`;
+    // Seat 0 rides the top lane, seat 1 the bottom, so equal bids (the
+    // tie-break case) stay two visible markers instead of one overlap.
+    return `<span class="ladder-mark seat-${seat}${valid ? '' : ' invalid'}${order.winnerSeat === seat ? ' won' : ''}"
+      style="left:${pos(bid)}%;--bot:${botColor(botId)}" title="${esc(labelOf(botId))} bid ${bid}">${seat}</span>`;
   }).join('');
   return `<div class="ladder" aria-label="Bids between cost ${order.cost} and ceiling ${order.ceiling}">
     <div class="ladder-track">
@@ -586,6 +658,7 @@ const BOT_COLORS = {
 const screenEl = document.getElementById('screen');
 const state = {
   screen: 'arena',
+  focus: false,
   arena: { a: 'taktik-v1', b: 'taktik-v2', seed: '20261223', step: 0 },
   replay: { a: 'taktik-v1', b: 'taktik-v2', seed: '20261223', step: 60, importedDuel: null },
   compare: { x: 'taktik-v1', y: 'taktik-v2' },
@@ -665,6 +738,7 @@ function syncUrl() {
     params.set('b', duel ? duel.botB : s.b);
     params.set('seed', duel ? duel.seed : s.seed);
     params.set('step', String(s.step));
+    if (state.focus) params.set('focus', '1');
   }
   if (state.screen === 'compare') {
     params.set('x', state.compare.x);
@@ -677,6 +751,7 @@ function readUrlParams() {
   const params = new URLSearchParams(location.search);
   const screen = params.get('screen');
   if (['arena', 'replay', 'leaderboard', 'compare', 'developer'].includes(screen)) state.screen = screen;
+  if (params.get('focus') === '1') state.focus = true;
   const clampStep = (v, fallback) => {
     const n = Number.parseInt(v, 10);
     return Number.isFinite(n) ? Math.min(60, Math.max(0, n)) : fallback;

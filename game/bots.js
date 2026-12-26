@@ -42,10 +42,14 @@ export const sprintBot = {
   id: 'sprint',
   name: 'Sprint',
   version: 'v1',
-  description: 'Bids just above cost to win volume before its capacity runs out.',
+  description: 'Bids just above cost, but skips thin orders so capacity lasts.',
   bid(view) {
-    // One point of margin, two on big orders where rivals must spend more.
-    return bidAtMargin(view, view.size >= 4 ? 2 : 1);
+    if (!canTake(view)) return null;
+    // Volume only pays when the margin per capacity unit is real: pass
+    // thin orders early, spend leftover capacity at the end regardless.
+    const marginPerUnit = (view.ceiling - view.cost) / view.size;
+    if (marginPerUnit < 1.4 && view.ordersLeft > 6) return null;
+    return bidAtMargin(view, Math.max(1, Math.round(view.size * 0.8)));
   },
 };
 
@@ -57,9 +61,9 @@ export const margeBot = {
   bid(view) {
     if (!canTake(view)) return null;
     const bestMarginPerUnit = (view.ceiling - view.cost) / view.size;
-    if (bestMarginPerUnit < 2.2) return null;
-    // Ask close to the ceiling, shaving a little on small orders.
-    return Math.max(floorBid(view), view.ceiling - (view.size <= 2 ? 1 : 0));
+    if (bestMarginPerUnit < 2.6) return null;
+    // Ask close to the ceiling, shaving two points to stay contestable.
+    return Math.max(floorBid(view), view.ceiling - 2);
   },
 };
 
@@ -102,14 +106,13 @@ export const zufallFixBot = {
   id: 'zufall-fix',
   name: 'Zufall-fix',
   version: 'v1',
-  description: 'Seeded pseudo-random bids; same seed, same bids, every time.',
+  description: 'Seeded pseudo-random margins; same seed, same bids, every time.',
   bid(view) {
     if (!canTake(view)) return null;
-    const roll = view.rng();
-    if (roll < 0.18) return null; // sometimes sits an order out
-    const low = floorBid(view);
-    const span = view.ceiling - low;
-    return low + Math.floor(view.rng() * (span + 1));
+    if (view.rng() < 0.12) return null; // sometimes sits an order out
+    // Random margin (not a random price): 1 point up to ~2.2 per unit.
+    const margin = 1 + Math.floor(view.rng() * view.size * 2.2);
+    return bidAtMargin(view, margin);
   },
 };
 
@@ -117,13 +120,14 @@ export const sniperBot = {
   id: 'sniper',
   name: 'Sniper',
   version: 'v1',
-  description: 'Passes small orders, strikes low on big ones, guards its capacity.',
+  description: 'Guards capacity for fat orders, then strikes at a lean margin.',
   bid(view) {
     if (!canTake(view)) return null;
     const lateGame = view.ordersLeft <= 6;
-    if (view.size <= 2 && !lateGame) return null;
-    if (view.capacityLeft <= 6 && view.size >= 4 && !lateGame) return null;
-    return bidAtMargin(view, view.size >= 4 ? 1 : 2);
+    const marginPerUnit = (view.ceiling - view.cost) / view.size;
+    if (!lateGame && marginPerUnit < 2.4) return null;
+    if (!lateGame && view.size <= 1 && marginPerUnit < 4) return null;
+    return bidAtMargin(view, Math.max(1, Math.round(view.size * 1.2)));
   },
 };
 
